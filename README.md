@@ -11,6 +11,7 @@ A study of whether pairwise (Bradley-Terry) preference learning can rank math so
 - **Originally reported:** 96.3% pairwise accuracy. **Withdrawn.**
 - **Audited:** found two scorer defects and data shortcuts that solve the training and validation pairs without any model.
 - **Fixed:** the scorer and loss, with 19 offline contract tests.
+- **Hardened:** model loading, checkpoints, training-update accounting and evaluation evidence, bringing the offline suite to 411 tests.
 - **Decided:** follow-up exploratory work did not justify scaling this approach, so the direction is closed. This does not show that reward models cannot work.
 
 ## What the audit found
@@ -36,7 +37,8 @@ A high score on this data therefore cannot show that a model checks mathematical
 | `src/utils/artifact_loader.py`, `revision_pin.py` | Local fixture artifact checks and immutable model revision checks |
 | `src/utils/checkpoint.py`, `training_utils.py` | Head-only checkpoint contracts, optimizer-update accounting and resume |
 | `src/eval/` | Per-pair evidence and verification, with real scoring disabled |
-| `src/training/`, `tools/` | Research code. Not validated for real-model training end to end. |
+| `src/training/` | Trainer with update accounting and resume. It cannot run on the real model while loading is disabled. |
+| `tools/` | Historical data-preparation and audit scripts. Not maintained. Some need local data or a module that is not included. |
 
 Run the offline tests in a clean environment:
 

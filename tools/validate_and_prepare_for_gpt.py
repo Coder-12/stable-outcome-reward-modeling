@@ -68,7 +68,7 @@ def main():
     ap.add_argument("--gsm", required=True, help="GSM8K GOLD JSONL (id->question mapping)")
     ap.add_argument("--out_prepared", default="data/orm_train_selective_for_gpt_prepared.jsonl")
     ap.add_argument("--out_unmatched", default="data/orm_train_selective_for_gpt_unmatched.jsonl")
-    ap.add_argument("--fail_on_unmatched", action="store_true", help="Exit non-zero if any unmatched (useful to enforce 100% mapping)")
+    ap.add_argument("--fail_on_unmatched", action="store_true", help="Exit non-zero if any unmatched (useful to enforce 100%% mapping)")
     ap.add_argument("--max_preview", type=int, default=8)
     args = ap.parse_args()
 
