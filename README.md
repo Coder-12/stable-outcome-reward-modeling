@@ -47,7 +47,7 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 CUDA_VISIBLE_DEVICES="" python -m pytest
 
 The fixes do not validate the released checkpoint or the old evaluation. Data and checkpoints are not included here.
 
-The tests use synthetic inputs and small local fixtures. Real OPT loading is deliberately disabled, and the new loader does not accept the historical full-state checkpoint. Training stops after eight consecutive skipped optimizer updates by default. Atomic no-replace publishing was tested on macOS. Linux support is implemented but not yet verified.
+The tests use synthetic inputs and small local fixtures. Real OPT loading is deliberately disabled, and the new loader does not accept the historical full-state checkpoint. Training stops after eight consecutive skipped optimizer updates by default. The test suite, including atomic no-replace publishing, passes on CPU on macOS (Python 3.14) and Linux x86_64 (Python 3.13).
 
 ## Historical artifacts
 
