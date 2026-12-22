@@ -33,16 +33,21 @@ A high score on this data therefore cannot show that a model checks mathematical
 | `src/models/orm_scorer.py` | Corrected scorer: exactly one score per input, padding-aware pooling |
 | `src/losses/pairwise_loss.py` | Loss that rejects misaligned score shapes |
 | `tests/test_scorer_contract.py` | Contract tests for the scorer, loss and integration |
-| `src/eval/`, `src/training/`, `tools/` | Original research code. Not re-validated end to end. |
+| `src/utils/artifact_loader.py`, `revision_pin.py` | Local fixture artifact checks and immutable model revision checks |
+| `src/utils/checkpoint.py`, `training_utils.py` | Head-only checkpoint contracts, optimizer-update accounting and resume |
+| `src/eval/` | Per-pair evidence and verification, with real scoring disabled |
+| `src/training/`, `tools/` | Research code. Not validated for real-model training end to end. |
 
-Run the tests:
+Run the offline tests in a clean environment:
 
 ```bash
-pip install -r requirements.txt
-python -m pytest -q tests/test_scorer_contract.py
+python -m pip install -r requirements.txt
+HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 CUDA_VISIBLE_DEVICES="" python -m pytest -q tests
 ```
 
 The fixes do not validate the released checkpoint or the old evaluation. Data and checkpoints are not included here.
+
+The tests use synthetic inputs and small local fixtures. Real OPT loading is deliberately disabled, and the new loader does not accept the historical full-state checkpoint. Training stops after eight consecutive skipped optimizer updates by default. Atomic no-replace publishing was tested on macOS. Linux support is implemented but not yet verified.
 
 ## Historical artifacts
 
