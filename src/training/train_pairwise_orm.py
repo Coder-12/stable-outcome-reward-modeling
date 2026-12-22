@@ -144,6 +144,8 @@ def train(config_path):
 
     for epoch in range(cfg["train"]["epochs"]):
         model.train()
+        if cfg["model"]["freeze_base"]:
+            model.encoder.eval()  # frozen weights alone do not disable encoder dropout
         pbar = tqdm(train_loader, desc=f"Epoch {epoch+1}")
 
         for batch in pbar:

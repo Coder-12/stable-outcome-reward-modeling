@@ -177,3 +177,12 @@ python
 python3
 python3.*
 
+############################################
+# Research source code: override generic data/ and models/ ignores
+# without unignoring experiment datasets or checkpoints.
+############################################
+!/src/models/
+!/src/models/*.py
+!/src/data/
+!/src/data/*.py
+
