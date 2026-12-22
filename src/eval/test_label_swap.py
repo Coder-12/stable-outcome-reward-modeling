@@ -71,8 +71,8 @@ def label_swap_test(args):
 
     print("\n🔁 LABEL SWAP TEST (ANTI-SYMMETRY CHECK)")
     print(f"Pairs evaluated      : {len(diffs)}")
-    print(f"Pairwise accuracy    : {acc:.4f}  (expected ≈ 0.50)")
-    print(f"Mean swapped margin  : {mean_margin:.4f}  (expected ≈ 0.00)")
+    print(f"Pairwise accuracy    : {acc:.4f}  (expected ≈ 1 - unswapped accuracy)")
+    print(f"Mean swapped margin  : {mean_margin:.4f}  (expected ≈ negated unswapped margin)")
 
     return {
         "label_swap_acc": acc,
