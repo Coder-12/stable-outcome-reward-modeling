@@ -5,6 +5,8 @@ A study of whether pairwise (Bradley-Terry) preference learning can rank math so
 > **Correction, December 2026: the reported 96.3% pairwise accuracy is withdrawn.**
 > A later audit found scorer defects, a flawed data split and label shortcuts. The figure, its confidence interval and the robustness results reported with it are not valid. No replacement accuracy is claimed.
 
+**Report:** [High Accuracy Without Verification](https://github.com/Coder-12/stable-outcome-reward-modeling/blob/main/paper/High_Accuracy_Without_Verification.pdf) (December 2026, not peer reviewed) covers the audit and a small exploratory re-test. The re-test data is not public, so those numbers cannot be reproduced from this repository. [LaTeX sources](https://github.com/Coder-12/stable-outcome-reward-modeling/tree/main/paper/report_source).
+
 ## Summary
 
 - **Built:** a scalar reward head on a frozen OPT-1.3B backbone and 41,656 preference pairs from GSM8K-based traces.

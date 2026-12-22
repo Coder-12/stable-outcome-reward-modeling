@@ -1,0 +1,458 @@
+\documentclass[11pt]{article}
+\usepackage[letterpaper,margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{enumitem}
+\usepackage{float}
+\renewcommand{\arraystretch}{1.15}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={High Accuracy Without Verification: An Audit and Exploratory Re-test of an Outcome Reward Model for Mathematical Reasoning},
+  pdfauthor={Aklesh Mishra},pdfsubject={Independent research report},
+  pdfkeywords={reward models, shortcut learning, data leakage, negative results, mathematical reasoning}}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+\setlist{topsep=2pt,itemsep=2pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\title{High Accuracy Without Verification:\\An Audit and Exploratory Re-test of an\\Outcome Reward Model for Mathematical Reasoning}
+\author{Aklesh Mishra\\Independent Researcher\\\texttt{akleshmishra7@gmail.com}}
+\date{December 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+An earlier preprint by the author reported that a small reward head on a frozen language model picked the preferred of two mathematical solutions 96.3\% of the time. That result is withdrawn. This report explains why, then asks the question again under controlled conditions. \textbf{Audit.} The surviving scorer code returns a matrix instead of one score per input and reads a padding position for every rejected training and validation text. The model was never given the question. Labels recorded how a text was produced, not whether it was correct. Counting six word fragments orders all 42,800 training and validation pairs correctly. \textbf{Re-test.} We paired correct and incorrect solutions to the \emph{same} question and compared learned heads with cheap signals. A head trained on 109 pairs scored 0.489 on 335 pairs from 48 new questions, against 0.631 for choosing the shorter solution and 0.669 for choosing the more frequent answer. On held-out folds of the training questions, a better-regularized head reached 0.714, a larger frozen model gave no measurable gain (0.671), and four cheap signals combined reached 0.832. No head beat solution length. Head accuracy was still rising with training size, so these small studies do not show that such models cannot work. We stopped because the likely gain did not justify the cost. The report ends with checks that separate a high accuracy from evidence of verification.
+\end{abstract}
+
+\section{Introduction}
+An outcome reward model (ORM) gives a candidate solution a score that should be higher when the solution is correct. Such scores are used to pick among sampled answers and to train other models. Their usual test is pairwise accuracy: how often the preferred member of a pair gets the higher score.
+
+Pairwise accuracy has a weakness. It measures agreement with the \emph{labels}. If preferred and rejected texts differ in some easy way, such as length, wording or a leftover marker, a model can reach high accuracy without judging correctness at all.
+
+That is what happened in the author's own preprint, \emph{Stable Outcome Reward Modeling via Pairwise Preference Learning} \cite{preprint}. It reported 96.3\% accuracy for a linear head on a frozen OPT-1.3B model \cite{opt}. An audit found that the number cannot support the claim, and it has been withdrawn \cite{correction}. This report covers the whole project: the claim, the audit, the re-test, and the decision to stop. It asks three questions:
+\begin{enumerate}[label=\textbf{Q\arabic*.}]
+\item Does the 96.3\% result show that the model judged mathematical correctness?
+\item If the design is repaired, does the same kind of model rank correct above incorrect solutions to the same question, and does it beat cheap signals?
+\item If not, is the obstacle the training recipe, the size of the frozen model, or a lack of room above the cheap signals?
+\end{enumerate}
+
+\textbf{Short answers.} Q1: no. Q2: not at the small training size we could afford. Q3: the recipe explains part of it, and a larger frozen model gave no measurable gain. More training data might help; we did not test beyond 48 questions.
+
+\textbf{Contributions.}
+\begin{itemize}
+\item A documented failure of a reward-model pipeline, traced to specific lines of code and specific construction choices, with counts recomputed from the data (Section~\ref{sec:audit}).
+\item A small controlled re-test in four studies, with strong simple baselines and all main results reported, including unfavorable ones (Section~\ref{sec:retest}).
+\item A checklist drawn from these failures (Section~\ref{sec:check}).
+\end{itemize}
+
+\section{The original claim}
+The model scored a solution text $x$ with $s(x)=w^\top h(x)+b$, where $h(x)$ was meant to be the frozen model's hidden state at the last token. It was trained with the Bradley--Terry pairwise loss \cite{bt},
+\[
+\mathcal L=-\frac1B\sum_{i=1}^{B}\log\sigma\big(s(x_i^+)-s(x_i^-)\big),
+\]
+where $x_i^+$ is the preferred text, $x_i^-$ the rejected text and $B$ the batch size. The data came from generated solutions to GSM8K questions \cite{cobbe}, arranged into 41,656 training, 1,144 validation and a reported 1,232 test pairs \cite{datasetcard}.
+
+The preprint reported 96.3\% test accuracy, with a 90\% bootstrap interval of 95.3 to 97.1\%. It also claimed that pairwise training was stable where single-example training collapsed, and that swap, length and near-tie checks supported the result. All of these conclusions are withdrawn. The figures are quoted only to identify what is being corrected.
+
+\section{Audit}\label{sec:audit}
+\subsection{Method}
+We read the training, loss, evaluation and data-loading code, traced every training and validation text to its source question, and scored the pairs with simple rules that use no model. All counts in Table~\ref{tab:audit} and the baselines in Table~\ref{tab:legacybase} were recomputed from the data files for this report. The original test file was \emph{not} opened, so nothing here is a test result. This also means the audit cannot say what produced the exact 96.3\%.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Counts on the original training and validation pairs. ``Reserved'' refers to 99 of the 996 source questions that an earlier single-example split had set aside for testing.}
+\label{tab:audit}
+\begin{tabularx}{\linewidth}{@{}Lrr@{}}
+\toprule
+ & Training & Validation\\\midrule
+Pairs & 41,656 & 1,144\\
+Preferred texts that contain their question verbatim & 0 & 0\\
+Pairs comparing solutions to \emph{different} questions & 41,626 & 1,143\\
+Preferred text had upstream label ``incorrect'', overwritten & 10,408 & 280\\
+Preferred text from a reserved test question & 4,080 & 120\\
+Preferred solutions (distinct) & 5,207 & 286\\
+\quad of which lost at least one equals sign in conversion & 5,159 & 285\\
+Rejected text from one of five fixed templates & 38,816 & 1,067\\
+Rejected text with the marker \texttt{INTENTIONAL\_ARITH\_ERROR} & 2,840 & 77\\
+Rejected text from a naturally occurring model error & 0 & 0\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{The scorer read the wrong place}\label{sec:scorer}
+The original pooling code was:
+\begin{verbatim}
+seq_len = attention_mask.sum(dim=1) - 1      # shape (B,)
+h = out.last_hidden_state[:, seq_len]        # shape (B, B, H)
+return self.score(h).squeeze(-1)             # shape (B, B)
+\end{verbatim}
+It has two independent defects.
+
+\textbf{A matrix instead of a vector.} The second line picks every example's position for each example, so a batch of $B$ texts gives $B\times B$ scores. The loss and evaluator averaged whatever they received, so nothing failed visibly. With the evaluator's batch size of 16, the 1,232 test pairs form exactly 77 full batches. The evaluator, run at that setting, would average 19,712 comparisons while reporting ``1,232 pairs''.
+
+\textbf{Padding instead of text.} Inputs were padded \emph{on the left} to 512 tokens. A text of $L$ tokens then occupies positions $512-L$ to 511, but the code read position $L-1$. That position lies in the padding whenever $L\le 256$. No rejected text is longer than 193 tokens in training or 183 in validation, so for these data \emph{every} rejected text was scored at a padding position, as were at least 99\% of the preferred texts at their own index (Figure~\ref{fig:pad}).
+
+\begin{figure}[!htb]
+\centering\includegraphics[width=.92\linewidth]{fig_padding.pdf}
+\caption{Where the original code read its representation. The orange line marks the position read; the last text token is at position 511. Median lengths are for training pairs.}
+\label{fig:pad}
+\end{figure}
+
+What does a padding position contain? We ran the original pooling on small OPT models with random weights and invented tokens (Transformers 4.57.1). The padding state was the same at every padding position of an input. It did vary with the text, but across five seeds two different texts differed there by 0.19 to 0.28, compared with 5.2 to 7.3 at the last token. So in this library version the padding state carried a faint trace of the input. This is a test of the code's behavior, not of the original weights, and the library version used in 2025 is not recorded.
+
+The original scorer file was missing from the public release. The listing comes from a retained local copy, which has not been proven to be the file that produced the reported number.
+
+\subsection{The labels did not mean ``correct''}
+\textbf{Preferred side.} The conversion script marked every generated solution as positive and overwrote the upstream label. Of 5,207 preferred solutions in training, 1,301 had been labeled incorrect upstream. That upstream label was itself unreliable: an earlier heuristic check found that 944 of the 1,301 end in the reference number. The point is not that these solutions are wrong. It is that nobody checked.
+
+\textbf{Rejected side.} No rejected text was a genuine wrong attempt sampled from a model. About 93\% came from five templates that ignore the question. They amount to 112 distinct texts once numbers are masked, and their wording includes ``mistake'', ``incorrect'' or ``unrelated''. The other 7\% were GPT-generated corruptions, each carrying an explicit marker string.
+
+\textbf{Lost working.} The conversion kept mostly step headings. The preferred training solutions contained 67,004 equals signs before conversion and 3,780 after, a loss of 94\%. Much of the arithmetic a verifier would need was gone.
+
+\textbf{Pairing.} Over 99.9\% of pairs compare solutions to different questions, and the question was not shown. A model in that position cannot check a solution against its problem.
+
+\subsection{Simple rules are enough}
+Let $q(x)$ be minus the number of times the lower-cased text contains any of \texttt{error}, \texttt{incorrect}, \texttt{mistake}, \texttt{wrong}, \texttt{intentionally} or \texttt{unrelated}. Every rejected text contains at least one of these; no preferred text contains any. The rule is therefore right on every pair (Table~\ref{tab:legacybase}).
+
+Removing the giveaway words does not repair the data. A bag-of-words classifier still reaches 0.999 on validation after they are deleted, and even the number of steps gives 0.959. The two sides were written by different processes, and the difference is not confined to a few words.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Rules with no neural model on the original validation pairs (1,144). The last three were fitted on the training pairs.}
+\label{tab:legacybase}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Rule & Accuracy\\\midrule
+Fewer cue strings & 1.000\\
+Longer text (characters) & 0.872\\
+More numbered steps & 0.959\\
+Length and steps, logistic regression & 0.970\\
+TF-IDF, logistic regression & 1.000\\
+TF-IDF after deleting cue words and markers & 0.999\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+These results show that high accuracy on such data \emph{does not require} judging mathematics. They do not prove which cue the original model used.
+
+\subsection{Splits}
+Preferred training texts come from 88 of the 99 questions reserved for testing by the earlier split, and from 86 of its 93 validation questions. Between the pairwise training and validation files, solutions and GPT negatives share no question. The templates do overlap: of 97 distinct rejected validation texts (numbers masked), 80 also occur in training. We did not measure overlap with the unopened pairwise test file.
+
+\subsection{The preprint against its own records}
+Table~\ref{tab:claims} compares statements in the preprint with the code and data. The reported numbers also disagree with each other:
+\begin{itemize}
+\item The three length buckets (442, 332 and 458 pairs at 95.5, 99.7 and 96.1\%) cover all 1,232 pairs and average to 96.85\%, not 96.3\%.
+\item The swapped accuracy of 3.75\% is not possible with 1,232 single margins: 46 wins give 3.73\% and 47 give 3.81\%. It is possible with 19,712 comparisons (739 give 3.75\%). This fits the matrix defect but does not prove it.
+\end{itemize}
+
+\begin{table}[!htb]
+\centering\small
+\caption{Statements in the withdrawn preprint and what the records show.}
+\label{tab:claims}
+\begin{tabularx}{\linewidth}{@{}P{.42\linewidth}L@{}}
+\toprule
+Preprint & Records\\\midrule
+Pairs compare traces ``for the same problem'' & 41,626 of 41,656 training pairs do not\\
+Positives were verified against ground truth & All generated solutions were marked positive\\
+About 40\% of negatives are natural model errors & None in training or validation: 93\% templates, 7\% marked corruptions\\
+Synthetic negatives are not trivially detectable & Six word fragments identify all of them in training and validation\\
+Swapping pairs rules out spurious correlations & Swapping flips the sign of \emph{any} per-text scorer\\
+50 warmup steps & The training code computes 40\\
+10,000 bootstrap samples & The archived evaluator uses 200\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Why the original checks passed}
+\textbf{Swap test.} For any scorer applied to each text separately, $s(x^-)-s(x^+)=-(s(x^+)-s(x^-))$. The test passes for a perfect verifier and for a word counter alike. (The reported correlation of $-0.998$, rather than exactly $-1$, remains unexplained.)
+
+\textbf{Length buckets.} A cue present at every length gives good accuracy at every length.
+
+\textbf{Bootstrap.} Resampling pairs measures sampling noise in a fixed set of predictions. It says nothing about whether the labels are meaningful, and it is too narrow when pairs share solutions.
+
+\textbf{Falling loss.} It shows that the labels can be predicted, not why.
+
+\textbf{Answer to Q1.} The 96.3\% figure is not evidence of mathematical judgment.
+
+\section{Re-test}\label{sec:retest}
+\subsection{Design and reasons}
+Fixing the code alone would have trained a correct model on meaningless labels. We rebuilt the task instead. Table~\ref{tab:design} ties each choice to the failure it addresses.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Design of the re-test.}
+\label{tab:design}
+\begin{tabularx}{\linewidth}{@{}P{.30\linewidth}P{.36\linewidth}L@{}}
+\toprule
+Failure in the original & Choice in the re-test & Reason\\\midrule
+Different questions in a pair & Both solutions answer the same question & Holds the problem fixed\\
+Question not shown & Input is question + solution, with a solution-only control & Lets the model check, and measures whether it does\\
+Labels by origin & Final answer compared exactly with the reference & Label means ``right final answer''\\
+Templates and markers & Both sides sampled from one model with one prompt & Removes differences in origin\\
+Reserved questions reused & Training and evaluation questions disjoint & No question on both sides\\
+No strong baselines & Length, steps, cues, TF-IDF, answer frequency, untrained head & Shows what is achievable cheaply\\
+Pair-level statistics & Average within question, resample questions & Pairs from one question are dependent\\
+One documented seed & Five training seeds (Study A) & Shows run-to-run variation\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Data.} Mistral-7B-Instruct-v0.3 \cite{mistral} generated solutions to GSM8K training questions (temperature 0.8, top-$p$ 0.95, at most 768 new tokens). A strict parser extracted the final answer. A question is usable only if its samples include both a correct and an incorrect solution; we call it \emph{mixed}.
+\begin{itemize}
+\item \textbf{Training questions:} 48 mixed out of 93 visited; 157 solutions; 109 pairs. Sampling for a question stopped once it became mixed.
+\item \textbf{Evaluation questions:} 48 mixed out of 89 visited; 279 solutions; 335 pairs. Each question received all eight samples.
+\end{itemize}
+A blinded check by the author of 20 training-supply cases agreed with the parsed answer and the outcome label in all 20, and with the reference answer in 19. The exception was an ambiguously worded question, which contributed no pairs.
+
+\textbf{Cheap signals.} \emph{Length}, \emph{steps} and \emph{cues} compare one number per solution, with the direction (longer or shorter, more or fewer) chosen on training questions. \emph{TF-IDF} is a logistic regression on word and word-pair weights, trained on the labeled training solutions. \emph{Answer frequency} prefers the final answer that occurs more often among a question's samples. An \emph{untrained head} has random weights.
+
+\textbf{Metric.} We compute the fraction of pairs ranked correctly within each question, then average over questions. Ties count as errors. Ranges in brackets are 95\% percentile ranges from resampling whole questions. They describe uncertainty for these questions and fitted models only, and are not adjusted for the number of comparisons.
+
+\textbf{Status: exploratory.} A larger confirmatory study was planned first. Its generation pilot missed a requirement fixed in advance: 246 of 320 outputs could be parsed, and 256 were needed. A second attempt also fell short (229 of 320). The confirmatory study was therefore not run. The smaller studies below went ahead without a minimum parsing rate; 70\% of the training outputs could be parsed. A separate locked, human-adjudicated benchmark was planned and never run.
+
+\begin{table}[!htb]
+\centering\small
+\caption{The four studies. ``Folds'' means that every question is scored by a model that was not fitted on it.}
+\label{tab:glance}
+\begin{tabularx}{\linewidth}{@{}lLP{.27\linewidth}P{.27\linewidth}@{}}
+\toprule
+ & Question & Tested on & Outcome\\\midrule
+A & Does the repaired model beat cheap signals? & 48 new questions, 335 pairs & No\\
+B & Does a better readout help? & Training questions, folds, 109 pairs & Yes, but not past length\\
+C & Does a larger frozen model help? & Same as B & No measurable gain\\
+D & How well do cheap signals do together? & Same as B & 0.832; continuing not justified\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Study A: the repaired model on held-out questions}
+We kept the original model family and recipe (frozen OPT-1.3B, linear head, AdamW, 800 updates, batches of eight pairs), with correct pooling and labels. One thing changed that matters: only 109 training pairs were available, against 41,656 in the original. The 800 updates therefore pass over the data about 59 times. Heads were trained with five seeds. The analysis was fixed before the evaluation data were scored, and the evaluation was run once.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Study A: evaluation set, 48 questions and 335 pairs. Neural rows are means over five seeds.}
+\label{tab:a}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Scorer & \shortstack[r]{Accuracy\\(by question)} & \shortstack[r]{Accuracy\\(by pair)} & \shortstack[r]{Seed\\range}\\\midrule
+More frequent answer$^{\dagger}$ & 0.669 & 0.761 & --\\
+TF-IDF, solution only & 0.643 & 0.657 & --\\
+Shorter solution & 0.631 & 0.588 & --\\
+TF-IDF, question + solution & 0.624 & 0.633 & --\\
+Untrained head, question + solution & 0.515 & 0.501 & 0.459--0.619\\
+Trained head, solution only & 0.512 & 0.477 & 0.468--0.595\\
+\textbf{Trained head, question + solution} & \textbf{0.489} & \textbf{0.484} & 0.447--0.564\\
+Fewer numbered steps & 0.279 & 0.245 & --\\
+Fewer cue strings & 0.011 & 0.009 & --\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\parbox{.86\linewidth}{\footnotesize $^{\dagger}$Prefers the final answer that appears more often among a question's samples; it uses no labels. Step count ties on 155 pairs and cue count on 332, and ties count as errors, so those two rows are not informative.}
+\end{table}
+
+The trained head was not better than chance or than an untrained head (Table~\ref{tab:a}). It was below length and both TF-IDF models, with ranges that exclude zero (Figure~\ref{fig:diff}). Two controls ask whether it used the question:
+\begin{itemize}
+\item Adding the question changed accuracy by $-0.023$ $[-0.069, +0.019]$.
+\item Swapping in a \emph{different} question changed it by $0.001$ (range $-0.026$ to $+0.030$).
+\end{itemize}
+We found no sign that the head used the question. The cue rule, perfect on the original data, now ties on 332 of 335 pairs, which confirms that the giveaway words are gone.
+
+A separately written program recomputed these statistics from the stored predictions; all 62 of its checks passed. It did not regenerate the neural scores.
+
+\textbf{Answer to Q2.} Trained on 109 pairs, the repaired model did worse than length and TF-IDF on new questions. This result alone cannot separate a weak method from too little training data. The cheap TF-IDF models, however, learned from the same small set and scored above 0.62.
+
+\subsection{Study B: is the training recipe the problem?}
+The original recipe uses a small learning rate and few steps. To test whether a better readout finds more in the same frozen features, we fitted heads on the \emph{training} questions using six folds, always scoring questions left out of the fit. The evaluation set was not reused.
+
+With 40 training questions per fold, the original recipe scored 0.652, an $L_2$-regularized linear head 0.714 and a small nonlinear head 0.699. The regularized head beat the original recipe by 0.062 $[0.009, 0.121]$ and an untrained head by 0.165 $[0.031, 0.292]$. It also exceeded all 40 runs with labels shuffled within question. So the features contain \emph{some} information that predicts correctness. It may itself be length or wording.
+
+That signal was not better than cheap ones. Choosing the shorter solution scored 0.767, and solution-only features did as well as question + solution (0.710 against 0.714). The rule fixed in advance required the head to match the strongest baseline before collecting more data. It did not.
+
+Two further results qualify the 0.714:
+\begin{itemize}
+\item \textbf{It depends on the folds.} Two other fold assignments gave 0.638 and 0.686. The first assignment, the planned primary one, gave the highest value.
+\item \textbf{It was still rising.} Accuracy grew with the number of training questions (Table~\ref{tab:curve}). From 12 to 40 questions the gain was 0.142 $[0.050, 0.236]$. We cannot tell where the curve would level off.
+\end{itemize}
+
+\begin{table}[!htb]
+\centering\small
+\caption{Accuracy by number of training questions (primary fold assignment). Length has no fitted weights, only a direction.}
+\label{tab:curve}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Training questions & 12 & 24 & 40\\\midrule
+OPT-1.3B head, regularized & 0.571 & 0.641 & 0.714\\
+Mistral-7B head, regularized & 0.548 & 0.632 & 0.671\\
+TF-IDF, solution only & 0.632 & 0.657 & 0.702\\
+Shorter solution & 0.767 & 0.767 & 0.767\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Study C: is the frozen model too small?}
+We repeated Study B with Mistral-7B-Instruct-v0.3 as the frozen model, on the same questions and folds. The regularized head scored 0.671 $[0.547, 0.787]$, a difference of $-0.043$ $[-0.153, +0.064]$ from OPT-1.3B. A model with over five times the parameters gave no measurable gain. The range is wide, and the order is not stable: on the two other fold assignments Mistral scored 0.686 and 0.706, above OPT-1.3B both times. No assignment took either model above 0.714, against 0.767 for length. A middle layer of Mistral, examined as a secondary analysis, scored 0.618. None of this shows that size never matters.
+
+Because Mistral also generated the solutions, we could measure its own confidence: the mean log-probability it assigns to a solution given the question. That needs no training on labels and scored 0.670, level with the trained head.
+
+\begin{figure}[!htb]
+\centering\includegraphics[width=\linewidth]{fig_acc.pdf}
+\caption{Accuracy of learned heads and cheap signals. The dashed line is chance. Bars in (a) show the range over five seeds; bars in (b) show 95\% ranges from resampling questions, for the primary fold assignment. The two panels use different questions and sampling rules and should not be compared with each other.}
+\label{fig:acc}
+\end{figure}
+
+\begin{figure}[!htb]
+\centering\includegraphics[width=.97\linewidth]{fig_diff.pdf}
+\caption{Paired differences on identical questions. Negative values mean that the first-named scorer is worse.}
+\label{fig:diff}
+\end{figure}
+
+\subsection{Study D: how much room is left?}
+Beating one cheap signal at a time is a low bar. The practical bar is all of them together. We fitted a logistic model on four signals (length, generator confidence and the two TF-IDF scores) in the same folds.
+
+It ranked 88 of 109 pairs correctly, 0.832 by question $[0.734, 0.917]$ (Table~\ref{tab:d}). The Mistral head was lower by 0.161 $[0.015, 0.303]$ and the OPT head by 0.118 $[-0.017, 0.253]$. The combination's lead over length alone, 0.065 $[-0.029, 0.165]$, is within uncertainty.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Studies B to D: held-out folds of the training questions (48 questions, 109 pairs), primary fold assignment. The last two columns split pairs by whether the correct solution is the longer one (29 pairs, 16 questions) or the shorter one (80 pairs, 41 questions).}
+\label{tab:d}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Scorer & Accuracy & 95\% range & \shortstack[r]{Correct is\\longer} & \shortstack[r]{Correct is\\shorter}\\\midrule
+Four cheap signals combined & \textbf{0.832} & 0.734--0.917 & 0.562 & 0.930\\
+Shorter solution & 0.767 & 0.655--0.869 & 0.000 & 1.000\\
+OPT-1.3B head & 0.714 & 0.598--0.821 & 0.516 & 0.764\\
+TF-IDF, solution only & 0.702 & 0.589--0.808 & 0.600 & 0.743\\
+TF-IDF, question + solution & 0.671 & 0.558--0.779 & 0.492 & 0.747\\
+Mistral-7B head & 0.671 & 0.547--0.787 & 0.646 & 0.706\\
+Generator confidence & 0.670 & 0.550--0.783 & 0.844 & 0.614\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The split by length shows why combining helps. Length is always wrong when the correct solution is longer, which is where generator confidence is strongest (0.844).
+
+Do the heads fix what the cheap signals miss? On the 21 pairs that the combination got wrong, the OPT head was right on 12 and the Mistral head on 14. That is close to a coin flip on very few pairs. Selecting pairs by the combination's errors also biases this count against any similar scorer.
+
+\textbf{Answer to Q3.} The recipe matters somewhat. A larger frozen model gave no measurable gain. The heads were below the combined cheap signals, but we did not test whether adding a head to them helps. More training data remains a possible answer.
+
+\subsection{The decision to stop}
+Before Study D we fixed a planning rule: a pilot was worth considering only if a gain of 0.10 was both possible and detectable with at most 250 new mixed questions. The formal outcome was \emph{indeterminate}. The combination's error was 0.168, but its lower bound of 0.083 fell below 0.10; detection was feasible in principle.
+
+We then stopped as a judgment on value, for three reasons:
+\begin{itemize}
+\item A gain of 0.10 means fixing about 60\% of the errors the cheap signals leave ($0.10/0.168$). Nothing we measured suggested that this was likely.
+\item Detecting it would take about 203 evaluation questions (range 117 to 291, using the more variable of the two heads), leaving about 47 of the 250 for training.
+\item Three changes in a row (labels and pooling, readout, backbone) had not produced a head that beat length.
+\end{itemize}
+The strongest argument against stopping is the rising curve in Table~\ref{tab:curve}. We took it seriously but did not extrapolate from three points. TF-IDF was rising too, and the target was the combination at 0.832, not length alone. A better-funded study could reasonably decide otherwise. It should train on many more questions and test whether a head \emph{adds} to the cheap signals.
+
+\section{Discussion}
+\textbf{The two halves have one lesson.} In the original data, origin and label were the same thing, so any trace of origin gave perfect accuracy. After the pairs were rebuilt, the same type of model scored near chance. Training size, pooling and task all changed between the two, so the drop cannot be assigned to one cause. What it does show is that the first number was no guide to the second.
+
+\textbf{Shortcuts return in new forms.} Rebuilding the pairs removed the giveaway words but not length. In the original data the \emph{longer} text was usually preferred (0.872); in the new data the \emph{shorter} one was usually correct (0.767 and 0.631). A length rule learned on one would fail on the other. This is why cheap baselines must be recomputed on every dataset.
+
+\textbf{An unexplained gap.} The original recipe scored 0.652 on held-out folds of the training questions but 0.489 on the evaluation set. The sets differ in sampling rule (stop at first mix, or all eight samples), in pairs per question and in number of training questions per fit. We cannot say which matters, and we do not treat the higher figure as the better estimate.
+
+\textbf{What we do not conclude.} We do not claim that reward models fail in general, that frozen features lack information about correctness, or that scale cannot help. Fine-tuned and generative verifiers, step-level supervision, other layers and larger datasets were not tested.
+
+\section{A checklist for reward-model results}\label{sec:check}
+Items 1 to 6, 9 and 10 each correspond to a failure in Section~\ref{sec:audit}. The others come from Section~\ref{sec:retest}.
+\begin{enumerate}
+\item \textbf{One input, one score.} Assert output shapes. Score a text alone and in a mixed batch, under left and right padding; the results must match.
+\item \textbf{Look at what the model reads.} Decode a few inputs and the exact token being pooled. Confirm that the question is there.
+\item \textbf{Say what the label certifies.} If no step checks correctness, the label does not mean ``correct''.
+\item \textbf{Compare like with like.} Same question, same generator, same prompt on both sides.
+\item \textbf{Split by question before pairing,} and check templates as well as questions for overlap.
+\item \textbf{Run rules with no model first.} Word counts, length, steps, TF-IDF. If they match the model, fix the data.
+\item \textbf{Beat the combination,} not only each cheap signal alone.
+\item \textbf{Break the input on purpose.} Remove the question; swap in a wrong one. Accuracy should fall.
+\item \textbf{Do not count identities as evidence.} A swap test on a per-text scorer always passes.
+\item \textbf{Check that your numbers agree.} Subgroups should average to the total, and every percentage should be a possible count.
+\item \textbf{Resample questions, not pairs,} and report seeds separately.
+\item \textbf{Fix the stopping rule early,} and report what it says.
+\end{enumerate}
+
+\section{Limitations}
+\begin{itemize}
+\item \textbf{Training size.} Heads were trained on at most 109 pairs from 48 questions, and accuracy was still rising. The negative results hold at this size only.
+\item \textbf{Test size.} Each part of the re-test has 48 questions. In Study B, paired differences smaller than roughly 0.10 to 0.23 could not be detected reliably.
+\item \textbf{Scope.} One task (grade-school mathematics), one solution generator, two frozen models, last-token features.
+\item \textbf{Selected questions.} Only mixed questions with parseable answers are included. About 30\% of training-supply outputs could not be parsed. Results do not describe all-correct or all-incorrect questions.
+\item \textbf{Length may be partly a product of selection.} In the training supply, outputs that could not be parsed were longer than usable ones (286 against 194 generated tokens on average), and sampling stopped at the first mix. Both may affect how well length does.
+\item \textbf{Labels.} They certify the final answer, not the reasoning.
+\item \textbf{Exposure.} GSM8K is public. The frozen models and the generator may have seen its questions.
+\item \textbf{Reuse.} Studies B, C and D share the same 48 questions. C and D were designed after earlier results were seen, and the four signals in D were chosen after seeing them individually, so 0.832 may be optimistic.
+\item \textbf{Confidence.} The generator and the confidence model are the same. This signal may be weaker for solutions written by another model.
+\item \textbf{Audit.} The cue strings were chosen after inspecting the data. The original checkpoint has not been matched to the exact code that trained it.
+\item \textbf{Review.} The author audited his own work with AI assistance. No independent human has reviewed it.
+\end{itemize}
+
+\section{Related work}
+\textbf{Shortcuts.} Models often succeed through rules that do not transfer to the intended task \cite{geirhos}. In natural language inference, artifacts of how examples were written allow labels to be predicted from part of the input \cite{gururangan,poliak}. Our solution-only and no-model baselines follow that idea.
+
+\textbf{Leakage.} Kapoor and Narayanan \cite{kapoor} document leakage as a widespread cause of overoptimistic results.
+
+\textbf{Length.} Singhal et al.\ \cite{singhal} show that length explains much of the measured gain in reinforcement learning from human feedback, and trace this largely to reward models.
+
+\textbf{Verifiers.} Cobbe et al.\ \cite{cobbe} train verifiers to select among sampled solutions; later work compares outcome and process supervision \cite{uesato,lightman}. Zhang et al.\ \cite{genrm} report that generative verifiers outperform discriminative ones, which is a different model class from the heads tested here. RewardBench \cite{rewardbench} evaluates reward models on pairs with verifiable reasons for the preference.
+
+\textbf{Signals without training.} Answer agreement \cite{selfcons} and model confidence \cite{kadavath} are known to relate to correctness, which is why we treat them as baselines.
+
+\section{Conclusion}
+A reported accuracy of 96.3\% came from a pipeline whose surviving code reads padding, which never showed the model the question, and used labels that six word fragments can predict. When the task was rebuilt so that accuracy had to mean something, the same type of model, trained on far fewer pairs, scored 0.489, below simply choosing the shorter solution. Better readouts recovered a weak signal that grew with training data but did not beat length at the sizes we tested. We closed the direction on cost and likely gain, not on proof that it cannot work. Before trusting a reward model's accuracy, find out what the cheapest possible rule scores on the same pairs.
+
+\section*{Data and code availability}
+The corrected scorer, loss and offline tests are at \url{https://github.com/Coder-12/stable-outcome-reward-modeling}. The original pairs are at \url{https://huggingface.co/datasets/LossFunctionLover/orm-pairwise-preference-pairs}; they are \emph{not valid} for training or evaluating correctness, and upstream redistribution rights are unresolved. The original checkpoint is private. The padding test of Section~\ref{sec:scorer} uses no real data and accompanies the source of this report (\texttt{anc/pad\_probe.py}). The re-test's questions, solutions, features, scores and scripts are not public, so Section~\ref{sec:retest} cannot be reproduced from released material and should be read with that in mind. This report contains no question text, solutions or row-level data.
+
+\section*{Acknowledgments}
+AI assistants (ChatGPT and Claude) were used throughout: for engineering, audit support, the separately written recomputation checks, and drafting and editing. This is not independent human review. The author is responsible for the content and for the decisions to withdraw the original result and to stop the project.
+
+{\small
+\bibliographystyle{plain}
+\bibliography{refs}}
+
+\appendix
+\section{Training and fitting details}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}P{.24\linewidth}L@{}}
+\toprule
+Item & Setting\\\midrule
+Study A head & Frozen OPT-1.3B, last valid token, 2,048 features, linear head (2,049 parameters)\\
+Study A training & AdamW, learning rate $2\times10^{-5}$, weight decay 0.01, 40 warmup updates, gradient clipping 1.0, 800 updates of eight pairs, seeds 42, 123, 2026, 31415, 27182; final checkpoint only\\
+Input & \texttt{Question:} + question + \texttt{Solution:} + solution, or solution only; limit 1,024 tokens, no truncation\\
+Study B heads & Original recipe (three seeds); $L_2$ logistic regression on standardized features, strength chosen by inner folds; one hidden layer of 32 units (three seeds)\\
+Folds & Six folds of eight questions; all pairs of a question stay in one fold\\
+Study C & Mistral-7B-Instruct-v0.3, final layer, last token, 4,096 features; otherwise as Study B\\
+Study D & Logistic regression, four scaled features, no intercept, $C=1$, no tuning; TF-IDF scores nested inside the training folds\\
+Resampling & Whole questions: 20,000 draws (A), 10,000 draws (B to D)\\
+Validity checks & Shuffled or flipped training labels gave mean accuracy 0.499 (B), 0.506 (C) and 0.509 (D), against 0.5 expected\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{How each number was established}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}P{.34\linewidth}L@{}}
+\toprule
+Evidence & Status\\\midrule
+Audit counts, equation counts, cue rule, simple baselines (Tables~\ref{tab:audit}, \ref{tab:legacybase}) & Recomputed from the data files for this report\\
+944 of 1,301; unparsed output lengths & Recorded in earlier checks; not recomputed\\
+Token lengths & From an earlier audit with a pinned tokenizer; not proven to be the 2025 version\\
+Padding behavior & Derived from the code; tested on random-weight models for this report\\
+Study A statistics & Recomputed in December 2026 by a separate program from stored scores; neural scores taken as stored\\
+Studies B to D & Read from the archived result files of scripts fixed before each run; not recomputed for this report\\
+96.3\% and related figures & Quoted from the withdrawn preprint; not reproduced\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+SHA-256 prefixes of the archived result records, for later verification: Study A verification report \texttt{0674423d76c4ab95}; Study B \texttt{5d9c8faccb25c374}; Study C \texttt{5b1578b3963f2474}; Study D \texttt{acc5ef8dccbf4484}.
+\end{document}

@@ -1,0 +1,132 @@
+\begin{thebibliography}{10}
+
+\bibitem{bt}
+Ralph~Allan Bradley and Milton~E. Terry.
+\newblock Rank analysis of incomplete block designs: The method of paired
+  comparisons.
+\newblock {\em Biometrika}, 39(3--4):324--345, 1952.
+\newblock \url{https://doi.org/10.1093/biomet/39.3-4.324}.
+
+\bibitem{cobbe}
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz
+  Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano,
+  Christopher Hesse, and John Schulman.
+\newblock Training verifiers to solve math word problems, 2021.
+\newblock arXiv:2110.14168, \url{https://arxiv.org/abs/2110.14168}.
+
+\bibitem{geirhos}
+Robert Geirhos, J{\"o}rn-Henrik Jacobsen, Claudio Michaelis, Richard Zemel,
+  Wieland Brendel, Matthias Bethge, and Felix~A. Wichmann.
+\newblock Shortcut learning in deep neural networks.
+\newblock {\em Nature Machine Intelligence}, 2(11):665--673, 2020.
+\newblock \url{https://arxiv.org/abs/2004.07780}.
+
+\bibitem{gururangan}
+Suchin Gururangan, Swabha Swayamdipta, Omer Levy, Roy Schwartz, Samuel~R.
+  Bowman, and Noah~A. Smith.
+\newblock Annotation artifacts in natural language inference data.
+\newblock In {\em Proceedings of the 2018 Conference of the North American
+  Chapter of the Association for Computational Linguistics: Human Language
+  Technologies, Volume 2 (Short Papers)}, pages 107--112, 2018.
+\newblock \url{https://aclanthology.org/N18-2017/}.
+
+\bibitem{mistral}
+Albert~Q. Jiang, Alexandre Sablayrolles, Arthur Mensch, Chris Bamford,
+  Devendra~Singh Chaplot, Diego de~las Casas, Florian Bressand, Gianna Lengyel,
+  Guillaume Lample, Lucile Saulnier, et~al.
+\newblock Mistral {7B}, 2023.
+\newblock arXiv:2310.06825, \url{https://arxiv.org/abs/2310.06825}.
+
+\bibitem{kadavath}
+Saurav Kadavath, Tom Conerly, Amanda Askell, Tom Henighan, Dawn Drain, Ethan
+  Perez, et~al.
+\newblock Language models (mostly) know what they know, 2022.
+\newblock arXiv:2207.05221, \url{https://arxiv.org/abs/2207.05221}.
+
+\bibitem{kapoor}
+Sayash Kapoor and Arvind Narayanan.
+\newblock Leakage and the reproducibility crisis in machine-learning-based
+  science.
+\newblock {\em Patterns}, 4(9):100804, 2023.
+\newblock \url{https://doi.org/10.1016/j.patter.2023.100804}.
+
+\bibitem{rewardbench}
+Nathan Lambert, Valentina Pyatkin, Jacob Morrison, LJ~Miranda, Bill~Yuchen Lin,
+  Khyathi Chandu, Nouha Dziri, Sachin Kumar, Tom Zick, Yejin Choi, Noah~A.
+  Smith, and Hannaneh Hajishirzi.
+\newblock {RewardBench}: Evaluating reward models for language modeling.
+\newblock In {\em Findings of the Association for Computational Linguistics:
+  NAACL 2025}, pages 1755--1797, 2025.
+\newblock \url{https://aclanthology.org/2025.findings-naacl.96/}.
+
+\bibitem{lightman}
+Hunter Lightman, Vineet Kosaraju, Yura Burda, Harri Edwards, Bowen Baker, Teddy
+  Lee, Jan Leike, John Schulman, Ilya Sutskever, and Karl Cobbe.
+\newblock Let's verify step by step, 2023.
+\newblock arXiv:2305.20050, \url{https://arxiv.org/abs/2305.20050}.
+
+\bibitem{preprint}
+Aklesh Mishra.
+\newblock Stable outcome reward modeling via pairwise preference learning
+  (withdrawn), 2025.
+\newblock
+  \url{https://github.com/Coder-12/stable-outcome-reward-modeling/blob/e4ee5e9b95afe86432e2f6caf6f0e5f9f7d22c41/paper/Stable_Outcome_Reward_Modeling_Pairwise_ORM.pdf}.
+
+\bibitem{correction}
+Aklesh Mishra.
+\newblock Correction to the preprint.
+\newblock Stable-ORM repository, December, 2026.
+\newblock
+  \url{https://github.com/Coder-12/stable-outcome-reward-modeling/blob/e4ee5e9b95afe86432e2f6caf6f0e5f9f7d22c41/paper/CORRECTION.md}.
+
+\bibitem{datasetcard}
+Aklesh Mishra.
+\newblock {ORM} pairwise preference pairs (historical, not valid for
+  correctness training).
+\newblock Corrected dataset card, repository commit \texttt{e4ee5e9}, 2026.
+\newblock
+  \url{https://github.com/Coder-12/stable-outcome-reward-modeling/blob/e4ee5e9b95afe86432e2f6caf6f0e5f9f7d22c41/DATASET_CARD.md}.
+
+\bibitem{poliak}
+Adam Poliak, Jason Naradowsky, Aparajita Haldar, Rachel Rudinger, and Benjamin
+  Van~Durme.
+\newblock Hypothesis only baselines in natural language inference.
+\newblock In {\em Proceedings of the Seventh Joint Conference on Lexical and
+  Computational Semantics}, pages 180--191, 2018.
+\newblock \url{https://aclanthology.org/S18-2023/}.
+
+\bibitem{singhal}
+Prasann Singhal, Tanya Goyal, Jiacheng Xu, and Greg Durrett.
+\newblock A long way to go: Investigating length correlations in {RLHF}, 2023.
+\newblock arXiv:2310.03716, \url{https://arxiv.org/abs/2310.03716}.
+
+\bibitem{uesato}
+Jonathan Uesato, Nate Kushman, Ramana Kumar, Francis Song, Noah Siegel, Lisa
+  Wang, Antonia Creswell, Geoffrey Irving, and Irina Higgins.
+\newblock Solving math word problems with process- and outcome-based feedback,
+  2022.
+\newblock arXiv:2211.14275, \url{https://arxiv.org/abs/2211.14275}.
+
+\bibitem{selfcons}
+Xuezhi Wang, Jason Wei, Dale Schuurmans, Quoc Le, Ed~Chi, Sharan Narang,
+  Aakanksha Chowdhery, and Denny Zhou.
+\newblock Self-consistency improves chain of thought reasoning in language
+  models.
+\newblock In {\em International Conference on Learning Representations}, 2023.
+\newblock \url{https://arxiv.org/abs/2203.11171}.
+
+\bibitem{genrm}
+Lunjun Zhang, Arian Hosseini, Hritik Bansal, Mehran Kazemi, Aviral Kumar, and
+  Rishabh Agarwal.
+\newblock Generative verifiers: Reward modeling as next-token prediction, 2024.
+\newblock arXiv:2408.15240, \url{https://arxiv.org/abs/2408.15240}.
+
+\bibitem{opt}
+Susan Zhang, Stephen Roller, Naman Goyal, Mikel Artetxe, Moya Chen, Shuohui
+  Chen, Christopher Dewan, Mona Diab, Xian Li, Xi~Victoria Lin, Todor Mihaylov,
+  Myle Ott, Sam Shleifer, Kurt Shuster, Daniel Simig, Punit~Singh Koura, Anjali
+  Sridhar, Tianlu Wang, and Luke Zettlemoyer.
+\newblock {OPT}: Open pre-trained transformer language models, 2022.
+\newblock arXiv:2205.01068, \url{https://arxiv.org/abs/2205.01068}.
+
+\end{thebibliography}
