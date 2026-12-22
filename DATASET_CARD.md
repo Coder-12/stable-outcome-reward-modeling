@@ -25,7 +25,7 @@ tags:
 
 A high score on this data therefore cannot show that a model checks mathematical correctness.
 
-The findings above come from an audit of the local training and validation files. The hosted files were not compared byte for byte with them.
+The findings above come from the training and validation files, which are byte-identical to the hosted ones. The test file was not examined.
 
 ## Contents
 
