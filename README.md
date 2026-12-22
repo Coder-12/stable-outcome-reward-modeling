@@ -53,7 +53,7 @@ The tests use synthetic inputs and small local fixtures. Real OPT loading is del
 
 ## Historical artifacts
 
-- [Model card](https://huggingface.co/LossFunctionLover/pairwise-orm-model)
+- [Model card](MODEL_CARD.md): describes the historical checkpoint, which is no longer public.
 - [Dataset card](https://huggingface.co/datasets/LossFunctionLover/orm-pairwise-preference-pairs)
 - [Paper preprint](paper/Stable_Outcome_Reward_Modeling_Pairwise_ORM.pdf): reports the withdrawn results. Read the [correction](paper/CORRECTION.md) first and do not cite it.
 
