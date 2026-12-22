@@ -1,11 +1,12 @@
 import torch
 import torch.nn as nn
-from transformers import AutoModel
+from src.utils.artifact_loader import AutoModel
+from src.utils.revision_pin import hf_kwargs
 
 class ORMScorer(nn.Module):
-    def __init__(self, base_model_name):
+    def __init__(self, base_model_name, *, revision=None):
         super().__init__()
-        self.encoder = AutoModel.from_pretrained(base_model_name)
+        self.encoder = AutoModel.from_pretrained(base_model_name, **hf_kwargs(base_model_name, revision))
         self.score = nn.Linear(self.encoder.config.hidden_size, 1)
 
     def forward(self, input_ids, attention_mask):

@@ -7,6 +7,8 @@ device: cuda
 
 model:
   base_model: "facebook/opt-1.3b"
+  base_model_revision: "3f5c25d0bc631cb57ac65913f76e22c2dfb61d62"
+  tokenizer_revision: "3f5c25d0bc631cb57ac65913f76e22c2dfb61d62"
   freeze_base: true
 
 data:
@@ -17,15 +19,17 @@ data:
 
 train:
   max_steps: 800
-  epochs: 3
   train_batch_size: 8
+  effective_pairs: 8
+  microbatch_size: 8
+  warmup_steps: 40
+  max_consecutive_skips: 8  # Engineering abort guard; not a tuned research parameter
+  precision: float16
   eval_batch_size: 16
   lr: 2e-5
   weight_decay: 0.01
   log_every: 50
   save_dir: "runs/pairwise_orm"
 
-# optional but useful
 eval:
-  max_val_batches: 10   # set to e.g. 500 if you want fast eval
-  early_stop_margin: 0.7
+  validation_steps: [200, 400, 600, 800]

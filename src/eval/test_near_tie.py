@@ -6,13 +6,17 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../.
 
 from src.data.dataloader_pairwise_orm import PairwiseORMDataset
 from src.eval.utils_load_orm import load_orm, load_tokenizer
+from src.utils.revision_pin import require_production_opt
 
 
 @torch.no_grad()
 def near_tie_test(args):
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = load_orm(args.checkpoint, args.base_model, device)
-    tokenizer = load_tokenizer(args.base_model)
+    require_production_opt(args.base_model, args.base_model_revision, args.tokenizer_revision)
+    device = args.device
+    model = load_orm(args.checkpoint, args.base_model, device, base_model_revision=args.base_model_revision,
+                     tokenizer_revision=args.tokenizer_revision, provenance=args.provenance,
+                     checkpoint_sha256=args.checkpoint_sha256, engineering_only=args.engineering_only)
+    tokenizer = load_tokenizer(args.base_model, tokenizer_revision=args.tokenizer_revision)
 
     ds = PairwiseORMDataset(args.test_path, tokenizer, args.max_length)
     loader = DataLoader(ds, batch_size=args.batch_size, shuffle=False)
@@ -41,8 +45,14 @@ def near_tie_test(args):
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--provenance", required=True)
+    p.add_argument("--checkpoint_sha256", required=True)
+    p.add_argument("--device", choices=["cpu", "cuda"], required=True)
+    p.add_argument("--engineering_only", action="store_true", help="Uncertified engineering diagnostics only")
     p.add_argument("--checkpoint", required=True)
     p.add_argument("--base_model", required=True)
+    p.add_argument("--base_model_revision", required=True)
+    p.add_argument("--tokenizer_revision", required=True)
     p.add_argument("--test_path", required=True)
     p.add_argument("--batch_size", type=int, default=16)
     p.add_argument("--max_length", type=int, default=512)

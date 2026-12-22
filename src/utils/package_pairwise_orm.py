@@ -1,62 +1,53 @@
-import sys
-import torch
+"""Copy a verified head bundle without inventing/relabeling metrics or provenance."""
 import argparse
 import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 
-from src.models.orm_scorer import ORMScorer
 from src.utils.config_loader import load_config
+from src.utils.checkpoint import require_production_artifact
+from src.utils.revision_pin import require_production_opt
+from src.utils.checkpoint import (load_expected_identity, read_checkpoint, source_identity,
+                                  rename_directory_no_replace)
+from src.training.train_pairwise_orm import run_config, validate_config
 
 
 def main(args):
-    # Load config
     cfg = load_config(args.config)
-
-    # Instantiate model (same as training)
-    model = ORMScorer(cfg["model"]["base_model"])
-    model = model.float()
-
-    # Load trained weights
-    print(f"Loading weights from: {args.best_model}")
-    state_dict = torch.load(args.best_model, map_location="cpu")
-    model.load_state_dict(state_dict)
-
-    # Build final artifact
-    final_ckpt = {
-        "model_state": model.state_dict(),
-        "config": cfg,
-        "metrics": {
-            "val_pairwise_acc": args.val_acc,
-            "val_margin": args.val_margin,
-            "max_steps": args.max_steps,
-            "early_stop": args.early_stop,
-        },
-        "meta": {
-            "task": "pairwise_orm",
-            "training_type": "pairwise_logistic",
-            "base_model": cfg["model"]["base_model"],
-            "frozen_base": cfg["model"]["freeze_base"],
-        }
-    }
-
-    os.makedirs(os.path.dirname(args.output), exist_ok=True)
-    torch.save(final_ckpt, args.output)
-
-    print(f"✅ Final ORM checkpoint saved to: {args.output}")
+    require_production_opt(cfg["model"]["base_model"], cfg["model"]["base_model_revision"],
+                           cfg["model"]["tokenizer_revision"])
+    validate_config(cfg)
+    identity = load_expected_identity(args.provenance)
+    require_production_artifact(identity)
+    if (identity["source_sha256"] != source_identity(Path(__file__).resolve().parents[2]) or
+            identity["run_config"] != run_config(cfg)):
+        raise ValueError("Source/configuration mismatch")
+    # Validate before copying, and again after copying to close modification races.
+    read_checkpoint(args.checkpoint, expected_identity=identity, expected_manifest_sha256=args.checkpoint_sha256)
+    output = Path(args.output)
+    if output.exists():
+        raise FileExistsError(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temp = Path(tempfile.mkdtemp(prefix=f".{output.name}-", dir=output.parent))
+    try:
+        bundle = temp / "bundle"
+        shutil.copytree(args.checkpoint, bundle)
+        read_checkpoint(bundle, expected_identity=identity, expected_manifest_sha256=args.checkpoint_sha256)
+        rename_directory_no_replace(bundle, output)
+    finally:
+        shutil.rmtree(temp)
+    return args.checkpoint_sha256
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--best_model", required=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--config", required=True)
-    parser.add_argument("--output", default="orm_pairwise.pt")
-
-    # metrics (explicit = no assumptions)
-    parser.add_argument("--val_acc", type=float, required=True)
-    parser.add_argument("--val_margin", type=float, required=True)
-    parser.add_argument("--max_steps", type=int, required=True)
-    parser.add_argument("--early_stop", action="store_true")
-
-    args = parser.parse_args()
-    main(args)
+    parser.add_argument("--provenance", required=True)
+    parser.add_argument("--checkpoint_sha256", required=True)
+    parser.add_argument("--output", required=True)
+    main(parser.parse_args())

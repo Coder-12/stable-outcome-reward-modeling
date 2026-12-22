@@ -1,191 +1,181 @@
-import sys
-import os
-import json
-import torch
-import numpy as np
-from tqdm import tqdm
-from torch.utils.data import DataLoader
-from transformers import AutoTokenizer
+"""Per-pair evidence CLI. Synthetic fixtures never certify real ORM inference."""
 import argparse
-import time
+import math
+import os
+from pathlib import Path
+import sys
+
+import numpy as np
+import torch
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')))
 
-from src.data.dataloader_pairwise_orm import PairwiseORMDataset
-from src.models.orm_scorer import ORMScorer
+from src.utils.artifact_loader import AutoTokenizer
+
+from src.eval.pairwise_input import parse_json, prepare_pairs, validate_split, validate_spec
+from src.eval.pairwise_evidence import (aggregate_rows, infer_rows, make_context, publish_bundle,
+    real_identity, synthetic_identity, synthetic_rows, verify_bundle)
+from src.eval.utils_load_orm import load_orm
+from src.utils.checkpoint import (canonical, load_expected_identity, read_checkpoint,
+    require_production_artifact, sha256, source_identity)
+from src.utils.revision_pin import hf_kwargs, require_production_opt
+from src.utils.training_utils import set_seed
 
 
-# ----------------------------
-# Utilities
-# ----------------------------
 @torch.no_grad()
 def compute_all_margins(model, loader, device):
+    """Compatibility helper for prior tiny-model tests; creates no certified output.
+
+    The production evidence path uses infer_rows with explicit source bindings.
+    """
+    if device not in {"cpu", "cuda"}:
+        raise ValueError("Explicit device required")
     model.eval()
-    margins = []
-    lengths = []
-
-    for batch in tqdm(loader, desc="Forward pass"):
-        for k in batch:
-            batch[k] = batch[k].to(device, non_blocking=True)
-
-        with torch.amp.autocast("cuda", enabled=(device == "cuda")):
-            s_pos = model(
-                batch["chosen_input_ids"],
-                batch["chosen_attention_mask"],
-            )
-            s_neg = model(
-                batch["rejected_input_ids"],
-                batch["rejected_attention_mask"],
-            )
-
-        diff = (s_pos - s_neg).detach().cpu()
-        margins.append(diff)
-        lengths.append(batch["chosen_attention_mask"].sum(dim=1).cpu())
-
-    margins = torch.cat(margins)  # shape: (N,)
-    lengths = torch.cat(lengths)  # shape: (N,)
-    length_bucket_analysis(margins, lengths)
-    return margins
+    margins, total = [], 0
+    for batch in loader:
+        batch = {key: value.to(device) for key, value in batch.items()}
+        with torch.amp.autocast("cuda", enabled=device == "cuda"):
+            pos = model(batch["chosen_input_ids"], batch["chosen_attention_mask"])
+            neg = model(batch["rejected_input_ids"], batch["rejected_attention_mask"])
+        if (not isinstance(pos, torch.Tensor) or not isinstance(neg, torch.Tensor) or
+                pos.dtype not in {torch.float16, torch.float32} or neg.dtype != pos.dtype or
+                pos.shape != (batch["chosen_input_ids"].shape[0],) or pos.shape != neg.shape):
+            raise ValueError("Expected aligned one-dimensional scalar scores")
+        diff = pos.float() - neg.float()
+        if not torch.isfinite(pos).all() or not torch.isfinite(neg).all() or not torch.isfinite(diff).all():
+            raise ValueError("Nonfinite scores/margins")
+        margins.append(diff.cpu())
+        total += diff.numel()
+    if not margins or total != len(loader.dataset):
+        raise ValueError("Empty/incomplete evaluation")
+    return torch.cat(margins)
 
 
-def compute_metrics_from_margins(margins: torch.Tensor):
-    margins_np = margins.numpy()
-
-    acc = (margins_np > 0).mean()
-    return {
-        "pairwise_acc": float(acc),
-        "margin_mean": float(margins_np.mean()),
-        "margin_p10": float(np.percentile(margins_np, 10)),
-        "margin_p50": float(np.percentile(margins_np, 50)),
-        "margin_p90": float(np.percentile(margins_np, 90)),
-        "num_pairs": int(len(margins_np)),
-    }
-
-
-def bootstrap_ci_from_margins(margins, n_boot=200, seed=42):
-    rng = np.random.default_rng(seed)
-    margins_np = margins.numpy()
-    n = len(margins_np)
-
-    accs = []
-    for _ in range(n_boot):
-        idx = rng.integers(0, n, size=n)
-        accs.append((margins_np[idx] > 0).mean())
-
-    lo, med, hi = np.percentile(accs, [5, 50, 95])
-    return {
-        "acc_ci_5": float(lo),
-        "acc_ci_50": float(med),
-        "acc_ci_95": float(hi),
-    }
+def compute_metrics_from_margins(margins):
+    """Uncertified compatibility summary; full evidence is recomputed from rows."""
+    if (not isinstance(margins, torch.Tensor) or margins.ndim != 1 or margins.numel() == 0 or
+            margins.dtype != torch.float32 or not torch.isfinite(margins).all()):
+        raise ValueError("Finite nonempty float32 margins required")
+    values = margins.detach().cpu().numpy()
+    wins, ties, n = int((values > 0).sum()), int((values == 0).sum()), len(values)
+    return {"pairwise_acc": wins / n, "margin_mean": math.fsum(values.tolist()) / n,
+            "margin_p10": float(np.percentile(values, 10)), "margin_p50": float(np.percentile(values, 50)),
+            "margin_p90": float(np.percentile(values, 90)), "num_pairs": n,
+            "strict_wins": wins, "exact_ties": ties, "losses": n - wins - ties}
 
 
-def length_bucket_analysis(margins, lengths):
-    buckets = [(0 ,128), (128 ,256), (256 ,512)]
-    for lo, hi in buckets:
-        idx = (lengths >= lo) & (lengths < hi)
-        if idx.sum() < 50:
-            continue
-        print(
-            f"[LEN {lo}-{hi}] "
-            f"acc={(margins[idx] > 0).float().mean():.3f} "
-            f"mean_margin={margins[idx].mean():.3f}"
-        )
+def _fresh_output(path):
+    path = Path(path)
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(path)
 
-# ----------------------------
-# Main
-# ----------------------------
+
+def _settings(args):
+    if (type(args.seed) is not int or not 0 <= args.seed < 2**32 or
+            type(args.batch_size) is not int or args.batch_size <= 0 or args.max_length != 512):
+        raise ValueError("Explicit seed, positive batch size and fixed max_length=512 required")
+    _fresh_output(args.out_dir)
+
+
 def main(args):
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-
-    # Load tokenizer
-    tokenizer = AutoTokenizer.from_pretrained(args.base_model)
+    # Validate before file/tokenizer/model side effects.
+    require_production_opt(args.base_model, args.base_model_revision, args.tokenizer_revision)
+    validate_split(args.mode, args.split)
+    _settings(args)
+    if args.engineering_only is not True:
+        raise ValueError("Confirmatory scoring remains NO-GO; engineering_only must be explicit")
+    if args.device not in {"cpu", "cuda"} or args.precision not in {"float32", "float16"} or (args.device == "cpu" and args.precision != "float32"):
+        raise ValueError("Explicit compatible device/precision required")
+    identity = load_expected_identity(args.provenance)
+    require_production_artifact(identity)
+    executing_source = source_identity(Path(__file__).resolve().parents[2])
+    if identity["source_sha256"] != executing_source:
+        raise ValueError("Checkpoint source differs from executing source")
+    read_checkpoint(args.checkpoint, expected_identity=identity, expected_manifest_sha256=args.checkpoint_sha256)
+    try:
+        path_key = {"train": "train_path", "validation": "val_path"}[args.split]
+        expected_path = Path(identity["run_config"]["data"][path_key]).resolve()
+    except (KeyError, TypeError) as error:
+        raise ValueError("Checkpoint lacks the selected split's source path") from error
+    if Path(args.input).resolve() != expected_path:
+        raise ValueError("Input path differs from selected checkpoint split; content was not read")
+    spec = parse_json(Path(args.input_manifest).read_bytes())
+    validate_spec(spec, args.mode, args.split)
+    if spec["input_sha256"] != identity["dataset_sha256"][args.split]:
+        raise ValueError("Input descriptor differs from checkpoint split identity")
+    pairs = prepare_pairs(Path(args.input).read_bytes(), spec, mode=args.mode, split=args.split)
+    set_seed(args.seed, args.device)
+    context = make_context(pairs, spec, run_id=args.run_id, seed=args.seed, batch_size=args.batch_size,
+        device=args.device, precision=args.precision,
+        scoring_identity=real_identity(identity, args.checkpoint_sha256, executing_source))
+    # Every non-model preflight above completes before any pretrained factory.
+    model = load_orm(args.checkpoint, args.base_model, args.device,
+        base_model_revision=args.base_model_revision, tokenizer_revision=args.tokenizer_revision,
+        provenance=args.provenance, checkpoint_sha256=args.checkpoint_sha256, engineering_only=True)
+    tokenizer = AutoTokenizer.from_pretrained(args.base_model, **hf_kwargs(args.base_model, args.tokenizer_revision))
     tokenizer.padding_side = "left"
     tokenizer.truncation_side = "left"
+    rows = infer_rows(model, tokenizer, pairs, context)
+    digest = publish_bundle(args.out_dir, rows, context)
+    return {"manifest_sha256": digest, "summary": aggregate_rows(rows)}
 
-    # Load model
-    model = ORMScorer(args.base_model).to(device)
-    ckpt = torch.load(args.checkpoint, map_location=device)
 
-    # support both raw state_dict and wrapped dict
-    state = ckpt["model_state"] if "model_state" in ckpt else ckpt
-    model.load_state_dict(state)
-    model.eval()
+def synthetic_main(args):
+    validate_split("synthetic", args.split)
+    _settings(args)
+    spec = parse_json(Path(args.input_manifest).read_bytes())
+    pairs = prepare_pairs(Path(args.input).read_bytes(), spec, mode="synthetic", split=args.split)
+    fixture_raw = Path(args.scores).read_bytes()
+    fixture = parse_json(fixture_raw)
+    if not isinstance(fixture, dict) or "fixture_id" not in fixture:
+        raise ValueError("Synthetic fixture ID required")
+    context = make_context(pairs, spec, run_id=args.run_id, seed=args.seed, batch_size=args.batch_size,
+        device="precomputed", precision="float32",
+        scoring_identity=synthetic_identity(fixture["fixture_id"], sha256(fixture_raw),
+                                          source_identity(Path(__file__).resolve().parents[2])))
+    rows = synthetic_rows(pairs, fixture_raw, context)
+    digest = publish_bundle(args.out_dir, rows, context)
+    return {"manifest_sha256": digest, "summary": aggregate_rows(rows)}
 
-    # Dataset
-    test_ds = PairwiseORMDataset(
-        args.test_path,
-        tokenizer,
-        max_length=args.max_length,
-    )
 
-    test_loader = DataLoader(
-        test_ds,
-        batch_size=args.batch_size,
-        shuffle=False,
-        num_workers=6,
-        pin_memory=True,
-        persistent_workers=True,
-        prefetch_factor=2,
-    )
-
-    start = time.time()
-    margins = compute_all_margins(model, test_loader, device)
-    print(f"Eval time: {time.time( ) -start:.1f}s | pairs/sec: {len(margins ) /(time.time( ) -start):.1f}")
-
-    # Evaluation
-    metrics = compute_metrics_from_margins(margins)
-
-    # Bootstrap
-    ci = bootstrap_ci_from_margins(margins, n_boot=200)
-
-    results = {
-        "test_metrics": metrics,
-        "bootstrap_ci": ci,
-    }
-
-    print(json.dumps(results, indent=2))
-
-    print("Fraction <= 0 margins:", float((margins <= 0).float().mean()))
-    print("Max margin:", float(margins.max()))
-    print("Min margin:", float(margins.min()))
-
-    probs = torch.sigmoid(margins).float()
-    print("Prob mean:", probs.mean().item())
-    print(
-        "Prob p10/p50/p90:", torch.quantile(probs, torch.tensor([0.1 ,0.5 ,0.9], device=probs.device))
-    )
-
-    # Save
-    os.makedirs(args.out_dir, exist_ok=True)
-    with open(os.path.join(args.out_dir, "orm_eval_results.json"), "w") as f:
-        json.dump(results, f, indent=2)
-
-    torch.save(margins, os.path.join(args.out_dir, "margins.pt"))
-
-    torch.save(
-        {
-            "model_state": model.state_dict(),
-            "base_model": args.base_model,
-            "test_metrics": metrics,
-            "bootstrap_ci": ci,
-            "num_pairs": metrics["num_pairs"],
-            "notes": "Pairwise-only ORM evaluation (single-pass margins)",
-        },
-        os.path.join(args.out_dir, "orm_pairwise_final.pt")
-    )
-
-    print("✅ ORM evaluation complete (FAST & CORRECT). Results saved.")
+def parser():
+    result = argparse.ArgumentParser(description=__doc__)
+    commands = result.add_subparsers(dest="command", required=True)
+    synthetic = commands.add_parser("synthetic", help="Precomputed synthetic fixtures only; no models/checkpoints")
+    score = commands.add_parser("score", help="Engineering-only scoring contract; real model loading disabled")
+    for target in [synthetic, score]:
+        target.add_argument("--input", required=True)
+        target.add_argument("--input_manifest", required=True)
+        target.add_argument("--split", required=True)
+        target.add_argument("--run_id", required=True)
+        target.add_argument("--seed", type=int, required=True)
+        target.add_argument("--out_dir", required=True)
+        target.add_argument("--batch_size", type=int, default=16)
+        target.add_argument("--max_length", type=int, default=512)
+    synthetic.add_argument("--scores", required=True)
+    score.add_argument("--mode", required=True, choices=["h1_diagnostic", "h2_confirmatory"])
+    score.add_argument("--provenance", required=True)
+    score.add_argument("--checkpoint_sha256", required=True)
+    score.add_argument("--device", required=True, choices=["cpu", "cuda"])
+    score.add_argument("--precision", required=True, choices=["float32", "float16"])
+    score.add_argument("--engineering_only", action="store_true")
+    score.add_argument("--checkpoint", required=True)
+    score.add_argument("--base_model", required=True)
+    score.add_argument("--base_model_revision", required=True)
+    score.add_argument("--tokenizer_revision", required=True)
+    verify = commands.add_parser("verify", help="Recompute summaries from hash-checked saved prediction rows")
+    verify.add_argument("--bundle", required=True)
+    verify.add_argument("--manifest_sha256", required=True)
+    return result
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint", required=True)
-    parser.add_argument("--base_model", required=True)
-    parser.add_argument("--test_path", required=True)
-    parser.add_argument("--out_dir", default="runs/pairwise_orm/eval_results")
-    parser.add_argument("--batch_size", type=int, default=16)
-    parser.add_argument("--max_length", type=int, default=512)
-    args = parser.parse_args()
-
-    main(args)
+    args = parser().parse_args()
+    if args.command == "synthetic":
+        output = synthetic_main(args)
+    elif args.command == "score":
+        output = main(args)
+    else:
+        checked = verify_bundle(args.bundle, expected_manifest_sha256=args.manifest_sha256)
+        output = {"manifest_sha256": args.manifest_sha256, "summary": checked["summary"]}
+    print(canonical(output).decode("utf-8"))

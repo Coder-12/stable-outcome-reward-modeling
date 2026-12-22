@@ -10,19 +10,24 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../.
 
 from src.data.dataloader_pairwise_orm import PairwiseORMDataset
 from src.eval.utils_load_orm import load_orm, load_tokenizer
+from src.utils.revision_pin import require_production_opt
 
 
 @torch.no_grad()
 def label_swap_test(args):
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    require_production_opt(args.base_model, args.base_model_revision, args.tokenizer_revision)
+    device = args.device
 
     # Load model + tokenizer (exactly same as other evals)
     model = load_orm(
         checkpoint=args.checkpoint,
         base_model=args.base_model,
         device=device,
+        base_model_revision=args.base_model_revision, tokenizer_revision=args.tokenizer_revision,
+        provenance=args.provenance, checkpoint_sha256=args.checkpoint_sha256,
+        engineering_only=args.engineering_only,
     )
-    tokenizer = load_tokenizer(args.base_model)
+    tokenizer = load_tokenizer(args.base_model, tokenizer_revision=args.tokenizer_revision)
 
     # Dataset
     ds = PairwiseORMDataset(
@@ -80,8 +85,14 @@ def main():
     parser = argparse.ArgumentParser(
         description="Label-swap sanity test for pairwise ORM"
     )
+    parser.add_argument("--provenance", required=True)
+    parser.add_argument("--checkpoint_sha256", required=True)
+    parser.add_argument("--device", choices=["cpu", "cuda"], required=True)
+    parser.add_argument("--engineering_only", action="store_true", help="Uncertified engineering diagnostics only")
     parser.add_argument("--checkpoint", required=True, help="ORM checkpoint (.pt)")
     parser.add_argument("--base_model", required=True, help="Base LM path/name")
+    parser.add_argument("--base_model_revision", required=True)
+    parser.add_argument("--tokenizer_revision", required=True)
     parser.add_argument("--test_path", required=True, help="Pairwise test jsonl")
     parser.add_argument("--batch_size", type=int, default=16)
     parser.add_argument("--max_length", type=int, default=512)
